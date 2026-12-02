@@ -30,7 +30,7 @@ const callUrl = "/assets/eml-quant-trading-competition-spring-2027-call.pdf";
       <aside class="competition-apply" aria-label="Application information">
         <p class="competition-label">APPLICATIONS</p>
         <h2>Apply to Participate</h2>
-        <p class="competition-deadline">Friday, December 4, 2026</p>
+        <p class="competition-deadline">Sunday, December 13, 2026</p>
         <p class="competition-deadline-detail">Application deadline</p>
         <div class="competition-actions">
           <a id="competition-apply-link" href={applicationUrl} target="_blank" rel="noopener noreferrer" class="competition-button competition-button-primary">Apply Online <span aria-hidden="true">↗</span></a>
@@ -64,7 +64,7 @@ const callUrl = "/assets/eml-quant-trading-competition-spring-2027-call.pdf";
         <p class="competition-label">IMPORTANT DATES</p>
         <h2 id="competition-dates">Competition timeline</h2>
         <div class="competition-timeline">
-          <div><time datetime="2026-12-04">Dec 4, 2026</time><span>Applications due</span></div>
+          <div><time datetime="2026-12-13">Dec 13, 2026</time><span>Applications due</span></div>
           <div><time datetime="2027-01-11">Jan 11, 2027</time><span>Competition begins</span></div>
           <div><time datetime="2027-04-23">Apr 23, 2027</time><span>Trading cutoff · 4:00 PM ET</span></div>
           <div><time datetime="2027-04-27">Apr 27, 2027</time><span>Reports, records, and P&amp;L logs due</span></div>
@@ -92,9 +92,9 @@ const callUrl = "/assets/eml-quant-trading-competition-spring-2027-call.pdf";
   </main>
 
   <script is:inline>
-    // Application deadline: December 4, 2026, 11:59:59 PM Eastern Standard Time.
+    // Application deadline: December 13, 2026, 11:59:59 PM Eastern Standard Time.
     (function () {
-      var isClosed = Date.now() >= Date.parse('2026-12-05T05:00:00Z');
+      var isClosed = Date.now() >= Date.parse('2026-12-14T05:00:00Z');
       var link = document.getElementById('competition-apply-link');
       var notice = document.getElementById('competition-applications-closed');
       if (isClosed && link && notice) {
