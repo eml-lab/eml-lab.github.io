@@ -21,7 +21,7 @@ def personal_income_layout():
             html.P('Quarterly statewide forecasts for Indiana and the United States, measured in millions of current dollars (seasonally adjusted annual rates).',
                    className='subtle'),
             html.H3('Alternative U.S. personal income growth'),
-            html.P('Annualized U.S. personal income growth is applied uniformly across forecast quarters; 2026 applies to Q3–Q4 only. The published baseline retains its original quarterly growth pattern, so even the default annual rates can produce a different quarterly scenario.', className='subtle'),
+            html.P('The baseline Indiana personal income forecast is based on U.S. personal income projections from the Congressional Budget Office (CBO). Annualized U.S. personal income growth is applied uniformly across forecast quarters; 2026 applies to Q3–Q4 only. The published baseline retains its original quarterly growth pattern, so even the default annual rates can produce a different quarterly scenario.', className='subtle'),
             *growth_controls('personal-income', baseline_us_growth(), growth_bounds(), reject=True),
             dcc.Store(id='personal-income-scenario'),
         ]),

@@ -1,6 +1,7 @@
 """Page composition. Edit this file to rearrange dashboard sections."""
 import plotly.graph_objects as go
 from dash import dcc, html, dash_table
+from shared.growth_scenario import COUNTERFACTUAL_TEXT
 from variables.nonfarm_employment.forecasting import us
 from variables.nonfarm_employment.data_view import months
 from config import APP_TITLE, DEFAULT_FORMAT, DEFAULT_END_INDEX
@@ -35,7 +36,8 @@ def build_layout():
             # LEFT PANEL: U.S. premise and the editable input spreadsheet.
             html.Section(className="panel controls", children=[
                 html.H2("U.S. nonfarm employment premise"),
-                html.P('What is a counterfactual? A counterfactual explores a hypothetical scenario: what would the forecast look like if certain economic conditions were different? Adjust the available inputs to compare the resulting forecast with the baseline forecast.', className="subtle"),
+                html.P('The baseline Indiana nonfarm employment forecast is based on U.S. nonfarm employment projections from the Survey of Professional Forecasters (SPF).', className="subtle"),
+                html.P(COUNTERFACTUAL_TEXT, className="subtle"),
                 # Blue information chips: latest U.S. actual and SPF endpoint.
                 html.Div(className="meta", children=[
                     html.Span(f"Last U.S. actual: {float(us.iloc[-1]):,.3f} thousand ({us.index[-1]:%b %Y})"),

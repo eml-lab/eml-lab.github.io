@@ -21,7 +21,7 @@ def gdp_layout():
             html.P('Quarterly statewide forecasts for Indiana and the United States, measured in millions of dollars.',
                    className='subtle'),
             html.H3('Alternative U.S. real GDP growth'),
-            html.P('Annualized growth is applied uniformly across forecast quarters; 2026 applies to Q3–Q4 only. The published baseline retains its original quarterly growth pattern, so even the default annual rates can produce a different quarterly scenario.', className='subtle'),
+            html.P('The baseline Indiana GDP forecast is based on U.S. real GDP projections from the Survey of Professional Forecasters (SPF). Annualized growth is applied uniformly across forecast quarters; 2026 applies to Q3–Q4 only. The published baseline retains its original quarterly growth pattern, so even the default annual rates can produce a different quarterly scenario.', className='subtle'),
             *growth_controls('gdp', baseline_us_growth(), growth_bounds()),
             dcc.Store(id='gdp-scenario'),
         ]),

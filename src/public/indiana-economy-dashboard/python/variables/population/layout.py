@@ -31,7 +31,7 @@ def population_layout():
             # State-only counterfactual inputs. Defaults are the published, adjusted U.S. path.
             html.Div(id="population-state-controls", children=[
                 html.H3("Alternative U.S. population growth"),
-                *growth_controls("population", baseline_us_growth(), growth_bounds(), reject=True, explanation="What if the U.S. population grew at a different rate than projected? Enter hypothetical annual U.S. population growth rates for 2026–2029. The model constructs an alternative U.S. population path from the last observed level and uses it to forecast Indiana population, holding the estimated model fixed. Compare this forecast with the baseline based on the published U.S. projection. County forecasts are unchanged."),
+                *growth_controls("population", baseline_us_growth(), growth_bounds(), reject=True, explanation="The baseline statewide Indiana population forecast is based on U.S. population projections from the U.S. Census Bureau. What if the U.S. population grew at a different rate than projected? Enter hypothetical annual U.S. population growth rates for 2026–2029. The model constructs an alternative U.S. population path from the last observed level and uses it to forecast Indiana population, holding the estimated model fixed. Compare this forecast with the baseline based on the published U.S. projection. County forecasts are unchanged."),
             ]),
             dcc.Store(id="population-scenario", data=None),
             # County selection is visible only when geography = county.
