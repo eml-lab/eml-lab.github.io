@@ -1,7 +1,7 @@
 """Population page: geography controls, annual forecast chart, and forecast table."""
 from dash import dcc, html
 from shared.growth_scenario import growth_controls
-from variables.population.counterfactual import baseline_us_growth, growth_bounds
+from variables.population.counterfactual import baseline_us_growth, growth_bounds, _historical_inputs
 import plotly.graph_objects as go
 from config import CHART_HEIGHT
 from plotly.subplots import make_subplots
@@ -108,16 +108,29 @@ def state_population_figure(years, indiana, us_path, alternative_indiana=None, a
 
 
 def state_population_table(years, indiana, us_path, alternative_indiana=None, alternative_us=None):
-    """State forecast table, displayed in millions (model data remain in persons)."""
-    headers = [html.Th("Year"), html.Th("Indiana forecast (millions)"), html.Th("U.S. path (millions)")]
-    if alternative_indiana is not None:
-        headers += [html.Th("Indiana counterfactual (millions)"), html.Th("Alternative U.S. path (millions)")]
+    """State population levels (millions) and annual growth rates (%)."""
+    us_actual, indiana_actual, _, _, _ = _historical_inputs()
+    prior_year = int(years[0]) - 1
+    in_previous = float(indiana_actual.loc[prior_year])
+    us_previous = float(us_actual.loc[prior_year])
+    series = [("Indiana forecast", indiana, in_previous),
+              ("U.S. path", us_path, us_previous)]
+    if alternative_indiana is not None and alternative_us is not None:
+        series.extend([("Indiana counterfactual", alternative_indiana, in_previous),
+                       ("Alternative U.S. path", alternative_us, us_previous)])
+    headers = [html.Th("Year")]
+    for label, _, _ in series:
+        headers.extend([html.Th(f"{label} (millions)"),
+                        html.Th(f"{label} YoY growth (%)")])
     rows = []
     for i, year in enumerate(years):
-        cells = [html.Td(str(year)), html.Td(f"{float(indiana[i]) / 1_000_000:,.3f}"), html.Td(f"{float(us_path[i]) / 1_000_000:,.3f}")]
-        if alternative_indiana is not None:
-            cells += [html.Td(f"{float(alternative_indiana[i]) / 1_000_000:,.3f}"),
-                      html.Td(f"{float(alternative_us[i]) / 1_000_000:,.3f}")]
+        cells = [html.Td(str(year))]
+        for _, values, historical_previous in series:
+            level = float(values[i])
+            previous = historical_previous if i == 0 else float(values[i - 1])
+            growth = 100 * (level / previous - 1)
+            cells.extend([html.Td(f"{level / 1_000_000:,.3f}"),
+                          html.Td(f"{growth:,.4f}")])
         rows.append(html.Tr(cells))
     return html.Div(className="population-table-scroll", children=[
         html.Table([html.Thead(html.Tr(headers)), html.Tbody(rows)])
