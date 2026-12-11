@@ -1,7 +1,7 @@
 """Population page: geography controls, annual forecast chart, and forecast table."""
 from dash import dcc, html
-from shared.growth_scenario import growth_controls
-from variables.population.counterfactual import baseline_us_growth, growth_bounds, _historical_inputs
+from shared.shift_controls import shift_controls
+from variables.population.counterfactual import baseline_us_growth, _historical_inputs
 import plotly.graph_objects as go
 from config import CHART_HEIGHT
 from plotly.subplots import make_subplots
@@ -31,7 +31,7 @@ def population_layout():
             # State-only counterfactual inputs. Defaults are the published, adjusted U.S. path.
             html.Div(id="population-state-controls", children=[
                 html.H3("Alternative U.S. population growth"),
-                *growth_controls("population", baseline_us_growth(), growth_bounds(), reject=True, explanation="The baseline statewide Indiana population forecast is based on U.S. population projections from the U.S. Census Bureau. What if the U.S. population grew at a different rate than projected? Enter hypothetical annual U.S. population growth rates for 2026–2029. The model constructs an alternative U.S. population path from the last observed level and uses it to forecast Indiana population, holding the estimated model fixed. Compare this forecast with the baseline based on the published U.S. projection. County forecasts are unchanged."),
+                *shift_controls("population", 0.5, 'The statewide Indiana population forecast premise is based on U.S. population projections from the U.S. Census Bureau. What if the U.S. population grew at a different rate than projected? Enter a single percentage-point shift to the baseline annual U.S. population growth rates for 2026–2029. The model constructs an alternative U.S. population path from the last observed level and uses it to forecast Indiana population, holding the estimated model fixed. Compare this forecast with the baseline based on the published U.S. projection. County forecasts are unchanged.', baseline_us_growth()),
             ]),
             dcc.Store(id="population-scenario", data=None),
             # County selection is visible only when geography = county.

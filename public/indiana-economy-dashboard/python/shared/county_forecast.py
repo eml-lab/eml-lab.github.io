@@ -6,6 +6,8 @@ from config import CHART_HEIGHT
 from shared.laus_data import load_laus_forecasts
 from variables.wages_salaries.data import load_wages_forecasts
 from shared.county_map import county_selection_figure
+from shared.shift_controls import shift_controls
+from shared.recursive_scenario import SPECS, EXPLANATIONS
 
 META = {
     "total_employment": ("TOTAL EMPLOYMENT FORECASTING", "Indiana Total Employment Forecasts",
@@ -30,12 +32,17 @@ def page_layout(variable):
         ]),
         html.Section(className="panel", children=[
             html.H2(f"{label} forecasts"),
-            html.P("Published forecasts only; no counterfactual inputs.", className="subtle"),
+            html.P("Published forecasts; statewide counterfactual scenarios are also available.", className="subtle"),
             html.Label("Geography", className="field-label"),
             dcc.RadioItems(id=f"{variable}-geography", options=[
                 {"label": "Indiana", "value": "state"},
                 {"label": "Counties", "value": "county"},
             ], value="state", inline=True, className="format-toggle"),
+            html.Div(id=f"{variable}-state-controls", children=[
+                html.H3("Recursive counterfactual"),
+                *shift_controls(variable, SPECS[variable][-2], EXPLANATIONS[variable] + " " + 'The effect builds up over time because the adjusted observations enter the history used by the model for subsequent predictions. Model coefficients remain fixed.'),
+            ]),
+            dcc.Store(id=f"{variable}-scenario", data=None),
             dcc.Store(id=f"{variable}-counties", data=[]),
             html.Div(id=f"{variable}-county-controls", children=[
                 html.Label("Search County", className="field-label"),

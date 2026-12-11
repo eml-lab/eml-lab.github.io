@@ -2,8 +2,8 @@
 import pandas as pd
 import plotly.graph_objects as go
 from dash import html, dcc
-from shared.growth_scenario import growth_controls
-from variables.gdp.counterfactual import baseline_us_growth, growth_bounds
+from shared.shift_controls import shift_controls
+from variables.gdp.counterfactual import baseline_us_quarterly_growth
 from plotly.subplots import make_subplots
 from config import CHART_HEIGHT
 from variables.gdp.data import load_gdp_forecasts
@@ -21,8 +21,8 @@ def gdp_layout():
             html.P('Quarterly statewide forecasts for Indiana and the United States, measured in millions of dollars.',
                    className='subtle'),
             html.H3('Alternative U.S. real GDP growth'),
-            html.P('The baseline Indiana GDP forecast is based on U.S. real GDP projections from the Survey of Professional Forecasters (SPF). Annualized growth is applied uniformly across forecast quarters; 2026 applies to Q3–Q4 only. The published baseline retains its original quarterly growth pattern, so even the default annual rates can produce a different quarterly scenario.', className='subtle'),
-            *growth_controls('gdp', baseline_us_growth(), growth_bounds()),
+
+            *shift_controls('gdp', 1.0, 'The Indiana GDP forecast premise is based on U.S. real GDP projections from the Survey of Professional Forecasters (SPF). Growth rates are annualized quarterly rates: g(t) = 100 × [(Y(t)/Y(t−1))⁴ − 1]. The scenario uses g(t) + shift for every forecast quarter, then forecasts Indiana using the fixed model.', {str(t.to_period('Q')): v for t,v in baseline_us_quarterly_growth().items()}),
             dcc.Store(id='gdp-scenario'),
         ]),
         html.Section(className='panel', children=[

@@ -9,10 +9,12 @@ Model (same as the published forecast in Pop_IN_county_forecast.xlsx)
   Origin-fixed: CR and ECM estimated once on 1970-2025 and held fixed; in forecast years
           u_t = y_t - alpha(2025) - beta(2025) x_t.
 
-Counterfactual input: annual U.S. population growth (%) for each forecast year,
-  US_t = US_2025 * prod_{s<=t} (1 + g_s/100). Each g_s is bounded to the historical range of
-  annual U.S. growth in the data, [min, max] of 100*(US_t/US_{t-1} - 1) over 1971-2025;
-  values outside are rejected. County forecasts are not recomputed.
+Counterfactual input: one number, shift (percentage points). "U.S. population grows shift %p per year faster (+)
+  or slower (-) than the baseline (shifted np2023) path." The shift is added to every forecast year's baseline
+  growth, g_t -> g_t + shift, i.e. US_t = US_{t-1} * (1 + (g_t + shift)/100), so the whole U.S. path (and the
+  Indiana forecast) moves up or down; shift = 0 reproduces the published forecast. The shift must be within
+  [-MAX_SHIFT, MAX_SHIFT] = [-1, 1]; values outside are rejected.
+  County forecasts are not recomputed.
 """
 from functools import lru_cache
 from pathlib import Path
@@ -24,6 +26,7 @@ POP_FILE = Path(__file__).resolve().parents[2] / "data" / "population" / "Pop.xl
 EST_START, FC_END = 1970, 2029
 TAU, TRIM, P = 8, 0.05, 3
 Y, X = "ln_IN", "ln_US"
+MAX_SHIFT = 0.5                     # allowed |shift| in %p
 
 
 def epanechnikov(u):
@@ -105,7 +108,9 @@ def _historical_inputs():
     last = int(us_act.index.max())
     # Shift the np2023 U.S. projection to the last actual level in logs (ratio), as in Pop_1105.
     shift = np.log(us_act.loc[last]) - np.log(us_proj.loc[last])
-    us_path = pd.concat([us_act, np.exp(np.log(us_proj.loc[last + 1:FC_END]) + shift)])
+    from variables.population.data import load_population_forecasts
+    published, _ = load_population_forecasts()
+    us_path = pd.concat([us_act, published["US path"]])
     bandwidth = select_bw(make_df(us_act, last, in_pop).iloc[:last - EST_START + 1])
     return us_act, in_pop, us_path, last, float(bandwidth)
 
@@ -115,14 +120,14 @@ def forecast_years():
     return list(range(last + 1, FC_END + 1))
 
 
-@lru_cache(maxsize=1)
-def growth_bounds():
-    """Historical range of annual U.S. population growth (%), 100*(US_t/US_{t-1} - 1) over the actual data."""
-    us_act = _historical_inputs()[0]
-    g = 100 * us_act.pct_change().dropna()
-    return {"min": float(g.min()), "max": float(g.max()),
-            "min_year": int(g.idxmin()), "max_year": int(g.idxmax()),
-            "first_year": int(g.index.min()), "last_year": int(g.index.max())}
+def shift_bounds():
+    """Allowed range of the shift (%p)."""
+    return {"min": -MAX_SHIFT, "max": MAX_SHIFT}
+
+
+def baseline_us_path():
+    """Published (shifted np2023) U.S. path for the forecast years (persons)."""
+    return _historical_inputs()[2].loc[forecast_years()].astype(float)
 
 
 def baseline_us_growth():
@@ -131,37 +136,54 @@ def baseline_us_growth():
     return (100 * us_path.pct_change()).loc[forecast_years()].astype(float).to_dict()
 
 
+def us_path_from_shift(shift_pp):
+    """U.S. levels: every forecast year's baseline growth + shift_pp (no bound applied here)."""
+    us_act, _, _, last, _ = _historical_inputs()
+    years = forecast_years()
+    g = np.array([baseline_us_growth()[y] for y in years])
+    return pd.Series(float(us_act.loc[last]) * np.cumprod(1 + (g + float(shift_pp)) / 100), index=years)
+
+
 def _forecast(us_series):
     us_act, in_pop, _, last, bandwidth = _historical_inputs()
     years = forecast_years()
     return pd.Series(np.exp(forecast_ecm33(make_df(us_series.loc[:FC_END], last, in_pop), bandwidth)), index=years)
 
 
-def run_state_population_counterfactual_growth(growth_pct):
-    """Indiana counterfactual from annual U.S. growth rates.
+@lru_cache(maxsize=1)
+def baseline_indiana():
+    """Published Indiana forecast (shift = 0)."""
+    us_act = _historical_inputs()[0]
+    return _forecast(pd.concat([us_act, baseline_us_path()]))
 
-    growth_pct: mapping year -> U.S. growth (%) for every forecast year.
-    Returns a dict with the Indiana forecast (persons), the U.S. level path (persons), the requested and
-    used growth (%) and an empty clipping record for compatibility.
+
+def run_state_population_counterfactual_shift(shift_pp):
+    """Indiana population counterfactual from a single shift (%p) of U.S. population growth relative to the baseline.
+
+    shift_pp: added to every forecast year's baseline U.S. growth; bounded to [-MAX_SHIFT, MAX_SHIFT]
+    (values outside are rejected in "clipped").
+    Returns a dict with the scenario and baseline levels (persons) for Indiana and the U.S., annual growth (%)
+    by forecast year, the requested and used shift, and "clipped" (None, "min" or "max").
     """
-    us_act, _, _, last, _ = _historical_inputs()
-    years = forecast_years()
-    if set(map(int, growth_pct)) != set(years):
-        raise ValueError(f"Provide U.S. population growth (%) for all forecast years: {years}.")
-    requested = pd.Series({int(k): float(v) for k, v in growth_pct.items()}).sort_index()
-    if not np.isfinite(requested.to_numpy()).all():
-        raise ValueError("All U.S. population growth rates must be finite numbers.")
-    b = growth_bounds()
-    bad = requested[(requested < b["min"]) | (requested > b["max"])]
-    if not bad.empty:
-        details = ", ".join(f"{y}: {v:.4f}%" for y, v in bad.items())
-        raise ValueError(f"Growth outside historical bounds ({np.ceil(b['min']*10000)/10000:.4f}% to {np.floor(b['max']*10000)/10000:.4f}%): {details}. No counterfactual generated")
-    used = requested.copy()
-    us_future = pd.Series(us_act.loc[last] * np.cumprod(1 + used.to_numpy() / 100), index=years)
+    try:
+        requested = float(shift_pp)
+    except (TypeError, ValueError):
+        raise ValueError("The U.S. population growth shift must be a number (percentage points).")
+    if not np.isfinite(requested):
+        raise ValueError("The U.S. population growth shift must be a finite number.")
+    if abs(requested) > MAX_SHIFT:
+        raise ValueError(f"Shift must be between {-MAX_SHIFT:g} and {MAX_SHIFT:g} %p.")
+    used = requested
+    clipped = None
+    us_act, in_pop, _, last, _ = _historical_inputs()
+    us_future = us_path_from_shift(used)
     indiana = _forecast(pd.concat([us_act, us_future]))
-    clipped = {int(y): ("min" if requested[y] < b["min"] else "max")
-               for y in years if requested[y] != used[y]}
-    return {"indiana": indiana, "us": us_future, "requested": requested, "used": used, "clipped": clipped}
+    gr = lambda f, hist: (100 * pd.concat([hist.loc[[last]], f]).pct_change()).iloc[1:]
+    return {"indiana": indiana, "us": us_future,
+            "baseline_indiana": baseline_indiana(), "baseline_us": baseline_us_path(),
+            "requested": requested, "used": used, "clipped": clipped,
+            "indiana_growth": gr(indiana, in_pop), "us_growth": gr(us_future, us_act),
+            "baseline_indiana_growth": gr(baseline_indiana(), in_pop), "baseline_us_growth": gr(baseline_us_path(), us_act)}
 
 
 def run_state_population_counterfactual(alternative_us):

@@ -3,7 +3,7 @@ import plotly.graph_objects as go
 from dash import dcc, html, dash_table
 from shared.growth_scenario import COUNTERFACTUAL_TEXT
 from variables.nonfarm_employment.forecasting import us
-from variables.nonfarm_employment.data_view import months
+from variables.nonfarm_employment.data_view import months, spf_mom
 from config import APP_TITLE, DEFAULT_FORMAT, DEFAULT_END_INDEX
 from variables.nonfarm_employment.calendar import month_calendar
 from variables.nonfarm_employment.spreadsheet import editor_columns, table_rows
@@ -30,26 +30,27 @@ def build_layout():
         dcc.Store(id="selected-end", data=DEFAULT_END_INDEX),
         dcc.Store(id="active-format", data=DEFAULT_FORMAT),
         dcc.Store(id="fill-event"),
+        # Full-horizon editor references for browser-side input interactions.
+        dcc.Store(id="nonfarm-editor-reference", data=[
+            dict(row, benchmark=float(spf_mom[i]), long_month=months[i].strftime("%B %Y"))
+            for i, row in enumerate(table_rows(len(months) - 1, {"levels": {}, "mom": {}}, "mom"))
+        ]),
         # TWO-COLUMN BODY: "controls" on the left, "results" on the right.
         # Column widths and responsive stacking are in assets/style.css.
         html.Div(className="layout", children=[
             # LEFT PANEL: U.S. premise and the editable input spreadsheet.
             html.Section(className="panel controls", children=[
                 html.H2("U.S. nonfarm employment premise"),
-                html.P('The baseline Indiana nonfarm employment forecast is based on U.S. nonfarm employment projections from the Survey of Professional Forecasters (SPF).', className="subtle"),
+                html.P('The Indiana nonfarm employment forecast premise is based on U.S. nonfarm employment projections from the Survey of Professional Forecasters (SPF).', className="subtle"),
                 html.P(COUNTERFACTUAL_TEXT, className="subtle"),
                 # Blue information chips: latest U.S. actual and SPF endpoint.
                 html.Div(className="meta", children=[
                     html.Span(f"Last U.S. actual: {float(us.iloc[-1]):,.3f} thousand ({us.index[-1]:%b %Y})"),
                     html.Span(f"SPF endpoint: {months[-1]:%b %Y}"),
                 ]),
-                html.Label("Input format", className="field-label"),
-                # Levels/MoM toggle: visible labels and underlying format keys.
-                # DEFAULT_FORMAT in config.py determines the initial choice.
-                dcc.RadioItems(id="format", options=[
-                    {"label": "Nonfarm employment levels (thousands)", "value": "levels"},
-                    {"label": "MoM growth (%)", "value": "mom"},
-                ], value=DEFAULT_FORMAT, className="format-toggle", inline=True),
+                html.Label("Input format: MoM growth (%)", className="field-label"),
+                # Fixed MoM premise; retain the callback state without a visible selector.
+                dcc.Input(id="format", type="hidden", value="mom"),
                 html.Label("Select the final forecast month", className="field-label"),
                 # Month buttons are built in components/nonfarm_calendar.py.
                 month_calendar(),

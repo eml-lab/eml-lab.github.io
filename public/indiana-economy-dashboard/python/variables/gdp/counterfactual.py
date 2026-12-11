@@ -13,11 +13,11 @@ Model (same as the published forecast in GDP_IN_forecast.xlsx)
 Baseline U.S. path: SPF median levels (latest survey) anchored to the last actual quarter in logs, implied
   missing quarter from the annual average, and LTHF for the remaining annual averages (notebook Section 2).
 
-Counterfactual input: annual U.S. real GDP growth (%) for each forecast year. Every forecast quarter of
-  year y grows at the same rate, US_t = US_{t-1} * (1 + g_y/100)^(1/4), so g_y is the year's Q4-over-Q4 growth
-  (for 2026, the annual rate over the two forecast quarters 2026Q3-Q4). Each g_y is bounded to the historical
-  range of annual U.S. growth on the same basis, [min, max] of 100*(US_Q4,y / US_Q4,y-1 - 1) over the complete
-  years in the data (2006-2025); values outside are set to the nearest bound and reported.
+Counterfactual input: one number, shift (percentage points). "U.S. real GDP grows shift %p per year faster (+)
+  or slower (-) than the baseline SPF/LTHF path." The shift is added to the annualized growth of every forecast
+  quarter of the baseline path, g_t -> g_t + shift, i.e. US_t = US_{t-1} * (1 + (g_t + shift)/100)^(1/4), so the
+  whole U.S. path (and the Indiana forecast) moves up or down; shift = 0 reproduces the published forecast.
+  The shift must be within [-MAX_SHIFT, MAX_SHIFT] = [-1, 1]; values outside are rejected.
 """
 from functools import lru_cache
 from pathlib import Path
@@ -33,6 +33,7 @@ TAU, TRIM, P = 3, 0.05, 1
 PRE_END, POST_START = pd.Timestamp("2020-01-01"), pd.Timestamp("2020-04-01")
 D_COL, D_DATE = "D20Q3", pd.Timestamp("2020-07-01")
 LTHF_DROP = [2020]
+MAX_SHIFT = 1.0                     # allowed |shift| in %p
 Y, X = "ln_IN", "ln_US"
 L = np.log
 QS = lambda yy: [pd.Timestamp(int(yy), m, 1) for m in (1, 4, 7, 10)]
@@ -195,7 +196,10 @@ def _historical_inputs():
     t_last = in_gdp.index[-1]
     act = _make_frame(us, t_last, t_last)
     h_pre = float(_fit_kernel_cr(act[act.Quarter <= PRE_END], bw=None, tau=TAU, trim=TRIM)["bw"])
-    us_path = us.combine_first(_spf_path()).sort_index()
+    from variables.gdp.data import load_gdp_forecasts
+    published = load_gdp_forecasts()
+    future = pd.Series(published["US path"].to_numpy(dtype=float), index=pd.PeriodIndex(published["Quarter"], freq="Q").to_timestamp())
+    us_path = pd.concat([us, future]).sort_index()
     return us, in_gdp, us_path, t_last, h_pre
 
 
@@ -209,19 +213,9 @@ def forecast_years():
     return sorted({t.year for t in forecast_quarters()})
 
 
-def _q4q4_growth(s):
-    """Q4-over-Q4 growth (%) by year, complete years only."""
-    q4 = s[s.index.month == 10]
-    return pd.Series(100 * (q4.values[1:] / q4.values[:-1] - 1), index=q4.index.year[1:])
-
-
-@lru_cache(maxsize=1)
-def growth_bounds():
-    """Historical range of annual U.S. real GDP growth (%), Q4 over Q4, complete years in the data."""
-    g = _q4q4_growth(_historical_inputs()[0]).dropna()
-    return {"min": float(g.min()), "max": float(g.max()),
-            "min_year": int(g.idxmin()), "max_year": int(g.idxmax()),
-            "first_year": int(g.index.min()), "last_year": int(g.index.max())}
+def shift_bounds():
+    """Allowed range of the shift (%p)."""
+    return {"min": -MAX_SHIFT, "max": MAX_SHIFT}
 
 
 def _growth_by_year(path, start_level):
@@ -233,18 +227,30 @@ def _growth_by_year(path, start_level):
     return out
 
 
+def baseline_us_path():
+    """Published SPF/LTHF U.S. path for the forecast quarters (levels)."""
+    _, _, us_path, t_last, _ = _historical_inputs()
+    return us_path.loc[us_path.index > t_last]
+
+
 def baseline_us_growth():
-    """Annual U.S. growth (%) implied by the published SPF/LTHF path, by forecast year, on the input basis."""
-    us, _, us_path, t_last, _ = _historical_inputs()
-    return {int(k): float(v) for k, v in _growth_by_year(us_path.loc[us_path.index > t_last], float(us[t_last])).items()}
-
-
-def us_path_from_growth(growth_pct):
-    """U.S. quarterly levels for the forecast quarters: each quarter of year y grows by (1 + g_y/100)^(1/4)."""
+    """Annual U.S. growth (%) implied by the published SPF/LTHF path, by forecast year (Q4 over Q4; 2026: Q2-Q4 annualized)."""
     us, _, _, t_last, _ = _historical_inputs()
-    qs = forecast_quarters()
-    fac = np.array([(1 + growth_pct[t.year] / 100) ** 0.25 for t in qs])
-    return pd.Series(float(us[t_last]) * np.cumprod(fac), index=qs)
+    return {int(k): float(v) for k, v in _growth_by_year(baseline_us_path(), float(us[t_last])).items()}
+
+
+def baseline_us_quarterly_growth():
+    """Annualized q/q growth (%) of the baseline U.S. path, by forecast quarter."""
+    us, _, _, t_last, _ = _historical_inputs()
+    s = pd.concat([us.loc[[t_last]], baseline_us_path()])
+    return (((s / s.shift(1)) ** 4 - 1) * 100).iloc[1:]
+
+
+def us_path_from_shift(shift_pp):
+    """U.S. quarterly levels: baseline annualized q/q growth of every forecast quarter + shift_pp (no bound applied here)."""
+    us, _, _, t_last, _ = _historical_inputs()
+    g = baseline_us_quarterly_growth()
+    return pd.Series(float(us[t_last]) * np.cumprod((1 + (g.to_numpy() + float(shift_pp)) / 100) ** 0.25), index=g.index)
 
 
 def _forecast(us_series):
@@ -253,30 +259,41 @@ def _forecast(us_series):
     return pd.Series(np.exp(forecast_ecm(_make_frame(us_series, t_last, qs[-1]), h_pre)), index=qs)
 
 
-def run_state_gdp_counterfactual_growth(growth_pct):
-    """Indiana real GDP counterfactual from annual U.S. real GDP growth rates.
-
-    growth_pct: mapping year -> U.S. annual growth (%) for every forecast year (e.g. 2026-2029); the
-    growth is Q4 over Q4 (every quarter of the year grows at (1 + g/100)^(1/4)).
-    Returns a dict with the Indiana forecast and the U.S. level path (quarterly, millions of chained 2017 $),
-    the requested and used growth (%), Indiana's growth on the same basis (%), and the years whose growth
-    was set to the historical bound.
-    """
+@lru_cache(maxsize=1)
+def baseline_indiana():
+    """Published Indiana forecast (shift = 0)."""
     us, _, _, _, _ = _historical_inputs()
-    years = forecast_years()
-    if set(map(int, growth_pct)) != set(years):
-        raise ValueError(f"Provide U.S. real GDP growth (%) for all forecast years: {years}.")
-    requested = pd.Series({int(k): float(v) for k, v in growth_pct.items()}).sort_index()
-    if not np.isfinite(requested.to_numpy()).all():
-        raise ValueError("All U.S. real GDP growth rates must be finite numbers.")
-    b = growth_bounds()
-    used = requested.clip(b["min"], b["max"])
-    us_future = us_path_from_growth(used.to_dict())
+    return _forecast(pd.concat([us, baseline_us_path()]))
+
+
+def run_state_gdp_counterfactual_shift(shift_pp):
+    """Indiana real GDP counterfactual from a single shift (%p) of U.S. real GDP growth relative to the baseline.
+
+    shift_pp: added to the annualized growth of every forecast quarter of the baseline U.S. path; bounded to
+    [-MAX_SHIFT, MAX_SHIFT] (values outside are rejected in "clipped").
+    Returns a dict with quarterly levels (millions of chained 2017 $) for the scenario and the baseline, U.S. and
+    Indiana, the requested and used shift, annual growth by forecast year on the baseline_us_growth basis
+    (Q4 over Q4; 2026: annualized over the forecast quarters), and "clipped" (None, "min" or "max").
+    """
+    try:
+        requested = float(shift_pp)
+    except (TypeError, ValueError):
+        raise ValueError("The U.S. growth shift must be a number (percentage points).")
+    if not np.isfinite(requested):
+        raise ValueError("The U.S. growth shift must be a finite number.")
+    if abs(requested) > MAX_SHIFT:
+        raise ValueError(f"Shift must be between {-MAX_SHIFT:g} and {MAX_SHIFT:g} %p.")
+    used = requested
+    clipped = None
+    us, in_gdp, _, t_last, _ = _historical_inputs()
+    us_future = us_path_from_shift(used)
     indiana = _forecast(pd.concat([us, us_future]))
-    clipped = {int(y): ("min" if requested[y] < b["min"] else "max") for y in years if requested[y] != used[y]}
-    _, in_gdp, _, t_last, _ = _historical_inputs()
-    return {"indiana": indiana, "us": us_future, "requested": requested, "used": used,
-            "indiana_growth": pd.Series(_growth_by_year(indiana, float(in_gdp[t_last]))), "clipped": clipped}
+    gy = lambda path, lv: pd.Series(_growth_by_year(path, float(lv[t_last])))
+    return {"indiana": indiana, "us": us_future,
+            "baseline_indiana": baseline_indiana(), "baseline_us": baseline_us_path(),
+            "requested": requested, "used": used, "clipped": clipped,
+            "indiana_growth": gy(indiana, in_gdp), "us_growth": gy(us_future, us),
+            "baseline_indiana_growth": gy(baseline_indiana(), in_gdp), "baseline_us_growth": gy(baseline_us_path(), us)}
 
 
 def run_state_gdp_counterfactual(alternative_us):

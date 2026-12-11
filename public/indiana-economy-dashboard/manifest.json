@@ -29,6 +29,8 @@
   "shared/growth_scenario.py",
   "shared/laus_data.py",
   "shared/navigation.py",
+  "shared/recursive_scenario.py",
+  "shared/shift_controls.py",
   "variables/__init__.py",
   "variables/gdp/__init__.py",
   "variables/gdp/callbacks.py",

@@ -32,6 +32,16 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Install Python for Indiana dashboard snapshots
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: scripts/indiana-dashboard-requirements.txt
+
+      - name: Install Indiana dashboard Python dependencies
+        run: python -m pip install -r scripts/indiana-dashboard-requirements.txt
+
       - name: Build Astro website
         run: npm run build
 

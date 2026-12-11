@@ -2,8 +2,6 @@
 import pandas as pd
 import plotly.graph_objects as go
 from dash import html, dcc
-from shared.growth_scenario import growth_controls
-from variables.personal_income.counterfactual import baseline_us_growth, growth_bounds
 from plotly.subplots import make_subplots
 from config import CHART_HEIGHT
 from variables.personal_income.data import load_personal_income_forecasts
@@ -20,10 +18,10 @@ def personal_income_layout():
             html.H2('Personal Income forecasts'),
             html.P('Quarterly statewide forecasts for Indiana and the United States, measured in millions of current dollars (seasonally adjusted annual rates).',
                    className='subtle'),
-            html.H3('Alternative U.S. personal income growth'),
-            html.P('The baseline Indiana personal income forecast is based on U.S. personal income projections from the Congressional Budget Office (CBO). Annualized U.S. personal income growth is applied uniformly across forecast quarters; 2026 applies to Q3–Q4 only. The published baseline retains its original quarterly growth pattern, so even the default annual rates can produce a different quarterly scenario.', className='subtle'),
-            *growth_controls('personal-income', baseline_us_growth(), growth_bounds(), reject=True),
-            dcc.Store(id='personal-income-scenario'),
+
+
+
+
         ]),
         html.Section(className='panel', children=[
             html.H2('Quarterly Personal Income forecast'),

@@ -13,7 +13,66 @@ function value(d){const v=nodes(d).map(p=>p[d.prop]===undefined?null:p[d.prop]);
 function paint(){if(app)app.forceUpdate();}
 function rawSet(id,prop,val){const p=store.get(canonical(id));if(!p)return false;if(val&&val.__no_update__)return false;if(val&&val.__patch__){let base=copy(p[prop]);for(const op of val.__patch__){let a=base;for(const k of op.path.slice(0,-1))a=a[k];a[op.path[op.path.length-1]]=op.value;}val=base;}
  if(same(p[prop],val))return false;p[prop]=val;return true;}
-function emit(id,prop,val){rawSet(id,prop,val);paint();enqueue([{id,prop,val}]);}
+// Fixed-MoM editor: these events change only the input table and horizon.
+// All reference values are supplied by Python in the initial snapshot.
+function editNonfarmLocally(id,prop,val){
+ const monthClick=prop==='n_clicks'&&id?.type==='month';
+ const cellEdit=id==='forecast-table'&&prop==='data_timestamp';
+ const fill=id==='fill-event'&&prop==='data';
+ if(!monthClick&&!cellEdit&&!fill)return false;
+ const ref=store.get('nonfarm-editor-reference')?.data;
+ const table=store.get('forecast-table');
+ if(!Array.isArray(ref)||!ref.length||!Array.isArray(table?.data)||store.get('format')?.value!=='mom'||store.get('active-format')?.data!=='mom')return false;
+ const end=monthClick?Number(id.index):Number(store.get('selected-end')?.data);
+ if(!Number.isInteger(end)||end<0||end>=ref.length||table.data.length>ref.length)return false;
+ const previous=store.get('saved-values')?.data||{};
+ const saved={levels:{...(previous.levels||{})},mom:{...(previous.mom||{})}};
+ const rows=table.data.map(row=>({...row}));
+ const empty=v=>v===null||v===undefined||v==='';
+ function difference(v,i){
+  if(empty(v)||String(v).trim()==='')return '';
+  const input=String(v).replace(/,/g,'').trim();
+  if(!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(input))return '';
+  const delta=Number(input)-ref[i].benchmark;
+  if(!Number.isFinite(delta))return '';
+  return (delta<0?'-':'+')+Math.abs(delta).toFixed(4);
+ }
+ // Preserve visible edits before changing the horizon, including deletions.
+ rows.forEach((row,i)=>{
+  if(empty(row.value))delete saved.mom[String(i)];
+  else saved.mom[String(i)]=row.value;
+ });
+ if(fill){
+  const source=val?.source,target=val?.target;
+  if(Number.isInteger(source)&&Number.isInteger(target)&&source>=0&&target>=0&&source<rows.length&&target<rows.length&&!empty(rows[source].value)){
+   const v=rows[source].value;
+   for(let i=Math.min(source,target);i<=Math.max(source,target);i++){
+    rows[i].value=v;saved.mom[String(i)]=v;
+   }
+  }
+ }
+ if(monthClick){
+  const displayed=ref.slice(0,end+1).map((r,i)=>{
+   const v=saved.mom[String(i)]??null;
+   return {month:r.month,spf:r.spf,value:v,difference:difference(v,i)};
+  });
+  rawSet('forecast-table','data',displayed);
+  rawSet('selected-end','data',end);
+  ref.forEach((r,i)=>rawSet({type:'month',index:i},'className',i<=end?'month-button selected':'month-button'));
+  rawSet('selection-summary','children',`${ref[0].long_month} - ${ref[end].long_month} - ${end+1} months`);
+ }else{
+  rows.forEach((row,i)=>{row.difference=difference(row.value,i);});
+  rawSet('forecast-table','data',rows);
+ }
+ rawSet('saved-values','data',saved);
+ return true;
+}
+function emit(id,prop,val){
+ rawSet(id,prop,val);
+ // Bypass the worker queue for editor events, even while Python initializes.
+ if(editNonfarmLocally(id,prop,val)){paint();return;}
+ paint();enqueue([{id,prop,val}]);
+}
 function send(cb,args,trigger){return new Promise((resolve,reject)=>{if(fatal){reject(Error(fatal));return;}const id=++sequence;pending.set(id,{resolve,reject});worker.postMessage({id,group:cb.group,key:cb.key,args,trigger});});}
 function startWorker(){worker=new Worker('worker.js');worker.onmessage=e=>{const m=e.data;if(m.type==='ready'){workerReady=true;paint();return;}if(m.type==='fatal'){fatal=m.error;for(const p of pending.values())p.reject(Error(fatal));pending.clear();paint();return;}const p=pending.get(m.id);if(p){pending.delete(m.id);m.error?p.reject(Error(m.error)):p.resolve(m.result);}};worker.onerror=e=>{fatal=e.message||'Python worker failed';for(const p of pending.values())p.reject(Error(fatal));pending.clear();paint();};}
 function enqueue(changes){serial=serial.then(()=>process(changes)).catch(e=>{app.error=String(e);paint();});}
@@ -38,7 +97,7 @@ Graph.prototype.resize=function(){if(!this.el||!this.el.offsetWidth)return;if(!t
 class Dropdown extends React.Component{
  constructor(p){super(p);this.state={q:'',open:false};}
  render(){const p=this.props;const id=p.id;if(!p.searchable)return h('div',{className:'dash-dropdown native-dropdown',id},h('select',{value:p.value||'',onChange:e=>choose(id,e.target.value)},p.options.map(o=>h('option',{key:o.value,value:o.value},o.label))));
- const opts=p.options.filter(o=>String(o.label).toLowerCase().includes(this.state.q.toLowerCase()));return h('div',{className:'dash-dropdown native-dropdown',id},h('input',{placeholder:p.placeholder,value:this.state.q,onFocus:()=>this.setState({open:true}),onBlur:()=>setTimeout(()=>this.setState({open:false}),120),onChange:e=>this.setState({q:e.target.value,open:true}),onKeyDown:e=>{if(e.key==='Enter'&&opts.length){e.preventDefault();this.select(opts[0]);}if(e.key==='Escape')this.setState({open:false});}}),this.state.q&&h('button',{className:'clear',onClick:()=>this.setState({q:'',open:false})},'×'),this.state.open&&h('div',{className:'options'},opts.length?opts.map(o=>h('button',{key:o.value,onMouseDown:e=>e.preventDefault(),onClick:()=>this.select(o)},o.label)):h('span',null,'No results')));}
+ const opts=p.options.filter(o=>String(o.label).toLowerCase().includes(this.state.q.toLowerCase()));return h('div',{className:'dash-dropdown native-dropdown',id},h('input',{placeholder:p.placeholder,value:this.state.q,onFocus:()=>this.setState({open:true}),onBlur:()=>setTimeout(()=>this.setState({open:false}),120),onChange:e=>this.setState({q:e.target.value,open:true}),onKeyDown:e=>{if(e.key==='Enter'&&opts.length){e.preventDefault();this.select(opts[0]);}if(e.key==='Escape')this.setState({open:false});}}),this.state.q&&h('button',{className:'clear',onClick:()=>this.setState({q:'',open:false})},'Ã—'),this.state.open&&h('div',{className:'options'},opts.length?opts.map(o=>h('button',{key:o.value,onMouseDown:e=>e.preventDefault(),onClick:()=>this.select(o)},o.label)):h('span',null,'No results')));}
  select(o){this.setState({q:'',open:false});emit(this.props.id,'value',o.value);}
 }
 class Spreadsheet extends React.Component{
@@ -50,6 +109,6 @@ class Spreadsheet extends React.Component{
 }
 function render(n,key){if(Array.isArray(n))return n.map((x,i)=>render(x,i));if(!isNode(n))return n===null||n===undefined?null:String(n);const p=n.props.id!==undefined?store.get(canonical(n.props.id))||n.props:n.props;const id=p.id!==undefined?canonical(p.id):undefined;const base={key,id,className:p.className,style:p.style,title:p.title,role:p.role};if(n.namespace==='html'){if(n.type==='Button'){base.onClick=()=>emit(p.id,'n_clicks',(p.n_clicks||0)+1);base.disabled=app.busy>0&&/^(run|.*-run)$/.test(id);}return h(n.type.toLowerCase(),base,render(p.children));}
  switch(n.type){case 'Store':return null;case 'Loading':return h('div',base,render(p.children));case 'Graph':return h(Graph,{...p,key});case 'Dropdown':return h(Dropdown,{...p,key});case 'RadioItems':return h('div',base,p.options.map(o=>h('label',{key:o.value},h('input',{type:'radio',name:id,checked:p.value===o.value,onChange:()=>choose(p.id,o.value)}),o.label)));case 'Input':return h('input',{...base,type:p.type||'text',value:p.value??'',onChange:e=>{rawSet(p.id,'value',e.target.value);paint();}});case 'DataTable':return h(Spreadsheet,{...p,key});default:return h('div',base,render(p.children));}}
-class Dashboard extends React.Component{constructor(p){super(p);app=this;this.busy=0;this.error=null;}render(){return h('div',null,render(this.props.layout),this.busy>0&&h('div',{className:'native-status',role:'status',style:{position:'fixed',right:12,bottom:12,background:'white',padding:'8px 12px',border:'1px solid #e2e8f0',borderRadius:6,zIndex:2000}},workerReady?'Updating forecast…':'Initializing forecasting engine…'),(fatal||this.error)&&h('div',{role:'alert',className:'native-error'},fatal||this.error));}}
+class Dashboard extends React.Component{constructor(p){super(p);app=this;this.busy=0;this.error=null;}render(){return h('div',null,render(this.props.layout),this.busy>0&&h('div',{className:'native-status',role:'status',style:{position:'fixed',right:12,bottom:12,background:'white',padding:'8px 12px',border:'1px solid #e2e8f0',borderRadius:6,zIndex:2000}},workerReady?'Updating forecastâ€¦':'Initializing forecasting engineâ€¦'),(fatal||this.error)&&h('div',{role:'alert',className:'native-error'},fatal||this.error));}}
 fetch('snapshot.json').then(r=>{if(!r.ok)throw Error(r.status);return r.json();}).then(s=>{callbacks=s.callbacks;init(s.layout);ReactDOM.render(h(Dashboard,{layout:s.layout}),document.getElementById('indiana-dashboard'));startWorker();}).catch(e=>document.getElementById('indiana-dashboard').textContent='Dashboard could not be loaded: '+e);
 })();

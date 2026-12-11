@@ -2,8 +2,8 @@
 import math
 from dash import Input, Output, State, ALL, html, no_update, ctx
 from variables.population.data import load_population_forecasts
-from variables.population.counterfactual import run_state_population_counterfactual_growth, baseline_us_growth
-from shared.growth_scenario import scenario_message
+from variables.population.counterfactual import run_state_population_counterfactual_shift
+from shared.shift_controls import register_shift
 from variables.population.layout import (
     population_figure, population_table, state_population_figure, state_population_table,
     county_selection_figure,
@@ -18,27 +18,17 @@ def register_population_callbacks(app):
     def toggle_state(geography):
         return {} if geography == "state" else {"display": "none"}
 
-    @app.callback(
-        Output("population-scenario", "data"),
-        Output("population-scenario-message", "children"),
-        Output({"type": "population-us-input", "year": ALL}, "value"),
-        Input("population-run", "n_clicks"),
-        Input("population-reset-scenario", "n_clicks"),
-        State({"type": "population-us-input", "year": ALL}, "value"),
-        State({"type": "population-us-input", "year": ALL}, "id"),
-        prevent_initial_call=True,
-    )
-    def update_scenario(run_clicks, reset_clicks, values, ids):
-        if ctx.triggered_id == "population-reset-scenario":
-            return None, "", [format(baseline_us_growth()[int(item["year"])], ".4f") for item in ids]
-        if ctx.triggered_id != "population-run":
-            return no_update, no_update, [no_update] * len(ids)
-        try:
-            result = run_state_population_counterfactual_growth({int(item["year"]): float(value) for item, value in zip(ids, values)})
-        except (ValueError, TypeError, ArithmeticError, KeyError) as exc:
-            return None, html.Span(f"Unable to generate scenario: {exc}.", style={"color": "#b91c1c"}), [no_update] * len(ids)
+    def generate(shift):
+        state, _ = load_population_forecasts()
+        if shift == 0:
+            return {"us": state["US path"].tolist(), "indiana": state["Indiana"].tolist(),
+                    "years": [int(y) for y in state.index]}
+        result = run_state_population_counterfactual_shift(shift)
+        if list(result["indiana"].index) != list(state.index):
+            raise ValueError("Counterfactual and published forecast dates differ.")
         return {"us": result["us"].tolist(), "indiana": result["indiana"].tolist(),
-                "years": [int(y) for y in result["indiana"].index]}, scenario_message(result), [no_update] * len(ids)
+                "years": [int(y) for y in result["indiana"].index]}
+    register_shift(app, "population", 0.5, generate)
 
     @app.callback(
         Output("population-county-controls", "style"),

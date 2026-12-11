@@ -4,12 +4,21 @@ from shared.county_map import load_indiana_counties, county_id_lookup
 from shared.county_map import county_selection_figure
 from shared.county_forecast import forecast_figure, forecast_table, get_forecasts
 from shared.laus_data import load_laus_forecasts
+from shared.shift_controls import register_shift
+from shared.recursive_scenario import generate, SPECS, scenario_table
+import pandas as pd
 
 def register_laus_callbacks(app):
     for variable in ("total_employment", "unemployment_rate", "wages_salaries"):
         register_variable(app, variable)
 
 def register_variable(app, variable):
+    register_shift(app, variable, SPECS[variable][-2], lambda shift: generate(variable, shift))
+
+    @app.callback(Output(f"{variable}-state-controls", "style"), Input(f"{variable}-geography", "value"))
+    def toggle_state(geography):
+        return {} if geography == "state" else {"display": "none"}
+
     @app.callback(
         Output(f"{variable}-county-controls", "style"),
         Input(f"{variable}-geography", "value"),
@@ -72,12 +81,17 @@ def register_variable(app, variable):
         Output(f"{variable}-table", "children"),
         Input(f"{variable}-geography", "value"),
         Input(f"{variable}-counties", "data"),
+        Input(f"{variable}-scenario", "data"),
     )
-    def update_display(geography, selected):
+    def update_display(geography, selected, scenario):
         state, county = get_forecasts(variable)
         if geography == "state":
             months = list(state.index)
             series = {"Indiana forecast": state["Indiana"].tolist()}
+            expected = list(map(str, months)) if variable == "wages_salaries" else [str(pd.Timestamp(m).to_period("M")) for m in months]
+            if scenario and scenario.get("periods") == expected:
+                series["Indiana counterfactual"] = scenario["indiana"]
+                return forecast_figure(months, series, variable), scenario_table(months, series, variable, scenario)
             return forecast_figure(months, series, variable), forecast_table(months, series, variable)
         selected = list(dict.fromkeys(selected or []))
         if not selected:

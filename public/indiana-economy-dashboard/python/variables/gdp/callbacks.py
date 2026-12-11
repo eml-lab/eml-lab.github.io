@@ -1,20 +1,21 @@
-from dash import Input, Output, State, ALL, ctx, no_update
-from variables.gdp.counterfactual import baseline_us_growth, run_state_gdp_counterfactual_growth
+from dash import Input, Output
+from variables.gdp.counterfactual import run_state_gdp_counterfactual_shift
+from variables.gdp.data import load_gdp_forecasts
 from variables.gdp.layout import gdp_figure, gdp_table
-from shared.growth_scenario import scenario_message
+from shared.shift_controls import register_shift
 
 
 def register_gdp_callbacks(app):
-    @app.callback(Output('gdp-scenario','data'), Output('gdp-scenario-message','children'), Output({'type':'gdp-us-input','year':ALL},'value'), Input('gdp-run','n_clicks'), Input('gdp-reset-scenario','n_clicks'), State({'type':'gdp-us-input','year':ALL},'value'), State({'type':'gdp-us-input','year':ALL},'id'), prevent_initial_call=True)
-    def update(run, reset, values, ids):
-        if ctx.triggered_id == 'gdp-reset-scenario':
-            return None, '', [format(baseline_us_growth()[int(item['year'])], '.4f') for item in ids]
-        try:
-            result = run_state_gdp_counterfactual_growth({int(item['year']):float(value) for item,value in zip(ids,values)})
-        except (ValueError, TypeError, ArithmeticError, KeyError) as exc:
-            return no_update, f'Unable to generate scenario: {exc}. Enter growth rates for every year.', [no_update]*len(ids)
-        return {'quarters':[str(t.to_period('Q')) for t in result['indiana'].index], 'indiana':result['indiana'].tolist(), 'us':result['us'].tolist()}, scenario_message(result), [no_update]*len(ids)
+    def generate(shift):
+        state=load_gdp_forecasts()
+        if shift==0:
+            return {'quarters':state['Quarter'].tolist(),'indiana':state['Indiana'].tolist(),'us':state['US path'].tolist()}
+        result=run_state_gdp_counterfactual_shift(shift)
+        qs=[str(t.to_period('Q')) for t in result['indiana'].index]
+        if qs!=state['Quarter'].tolist(): raise ValueError('Counterfactual and published forecast dates differ.')
+        return {'quarters':qs,'indiana':result['indiana'].tolist(),'us':result['us'].tolist()}
+    register_shift(app,'gdp',1.0,generate)
 
     @app.callback(Output('gdp-chart','figure'), Output('gdp-table','children'), Input('gdp-scenario','data'))
     def display(scenario):
-        return gdp_figure(scenario), gdp_table(scenario)
+        return gdp_figure(scenario),gdp_table(scenario)
